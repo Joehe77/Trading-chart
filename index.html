@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ChartPro - Chart Trading Realtime</title>
+<meta name="claude:search" content="Aplikasi chart trading seperti TradingView: grafik candlestick yang bergerak realtime, indikator (MA, EMA, Bollinger, volume) dan alat gambar (garis tren, fibonacci, kotak, kuas, teks, pengukur). Bisa zoom dan geser dengan jari atau mouse. Tampilan gelap.">
+<style>
+:root{--bg:#0e1117;--panel:#161b22;--line:#262d38;--txt:#d6dbe3;--mut:#7c8696;--up:#26a69a;--dn:#ef5350;--acc:#4c8dff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:13px -apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<style>
+#app{display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top)}
+#top{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+#symBtn{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left}
+#symBtn b{font-size:15px}
+#symBtn span{font-size:10.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+#pr{margin-left:auto;text-align:right;line-height:1.2}
+#px{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+#chg{display:block;font-size:11px;font-variant-numeric:tabular-nums}
+#badge{font-size:10px;padding:3px 7px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+#badge.live{color:var(--up);border-color:var(--up)}
+#badge.sim{color:#ffb300;border-color:#7a5a10}
+</style>
+<header id="top">
+  <button id="symBtn" aria-label="Pilih simbol"><b id="symId">BTCUSDT</b><span id="symSub">Bitcoin / TetherUS</span></button>
+  <button id="badge" class="sim">SIMULASI</button>
+  <div id="pr"><b id="px">-</b><span id="chg"></span></div>
+</header>
+
+<style>
+#tfbar{display:flex;align-items:center;gap:2px;padding:4px 8px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+#tfbar::-webkit-scrollbar{display:none}
+#tfbar button{padding:6px 10px;border-radius:6px;color:var(--mut);white-space:nowrap;font-weight:600}
+#tfbar button.on{color:#fff;background:#243049}
+#tfbar i{width:1px;height:18px;background:var(--line);margin:0 6px;flex:none}
+</style>
+<div id="tfbar"></div>
+
+<style>
+#main{flex:1;min-height:0;display:flex;flex-direction:column-reverse}
+#chartwrap{position:relative;flex:1;min-height:0;min-width:0}
+#cv{position:absolute;inset:0;touch-action:none;display:block}
+#legend{position:absolute;left:8px;top:6px;pointer-events:none;font-size:11px;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--mut);text-shadow:0 0 4px var(--bg),0 0 4px var(--bg)}
+#legend b{color:var(--txt)}
+#hint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);background:#243049;color:#fff;padding:6px 12px;border-radius:14px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+#hint.on{opacity:1}
+#goLive{position:absolute;right:72px;bottom:32px;width:34px;height:34px;border-radius:17px;background:#243049;color:#fff;font-size:16px;display:none}
+#tools{display:flex;gap:2px;padding:4px 6px calc(4px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:none}
+#tools::-webkit-scrollbar{display:none}
+#tools button{flex:none;width:42px;height:42px;border-radius:8px;display:grid;place-items:center;color:#9aa4b2}
+#tools button.on{background:#243049;color:#fff}
+#tools button.act{color:var(--acc)}
+#tools svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#tools .sep{flex:none;width:1px;background:var(--line);margin:6px 4px}
+#dot{width:18px;height:18px;border-radius:50%;border:2px solid #fff3}
+@media (min-width:720px){
+  #main{flex-direction:row}
+  #tools{flex-direction:column;border-top:0;border-right:1px solid var(--line);overflow-y:auto;overflow-x:hidden;padding:6px 4px}
+  #tools .sep{width:auto;height:1px;margin:4px 6px}
+  #goLive{bottom:36px}
+}
+</style>
+<div id="main">
+  <nav id="tools" aria-label="Alat gambar"></nav>
+  <div id="chartwrap">
+    <canvas id="cv"></canvas>
+    <div id="legend"></div>
+    <div id="hint"></div>
+    <button id="goLive" aria-label="Ke harga terbaru">&raquo;</button>
+  </div>
+</div>
+</div>
+
+<style>
+#ov{position:fixed;inset:0;background:#0009;display:none;align-items:flex-end;justify-content:center;z-index:10}
+#ov.on{display:flex}
+#sheet{width:100%;max-width:520px;max-height:82dvh;background:var(--panel);border-radius:14px 14px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+#sh-h{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);font-size:15px}
+#sh-x{font-size:18px;color:var(--mut);width:30px;height:30px}
+#sh-b{overflow-y:auto;padding:6px 8px 12px}
+.row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 10px;border-radius:8px;text-align:left}
+.row:active,.row.on{background:#243049}
+.row small{color:var(--mut);margin-left:auto}
+.row .chk{width:18px;height:18px;border:1.5px solid var(--mut);border-radius:4px;flex:none}
+.row.on .chk{background:var(--acc);border-color:var(--acc)}
+.inp{width:100%;padding:11px 12px;margin:6px 0;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--txt);font:inherit;font-size:16px}
+.btn{display:block;width:100%;padding:12px;margin-top:8px;border-radius:8px;background:var(--acc);color:#fff;font-weight:600;text-align:center}
+.btn.red{background:var(--dn)}
+.sw{display:flex;gap:10px;flex-wrap:wrap;padding:8px 6px}
+.sw button{width:36px;height:36px;border-radius:50%;border:2px solid transparent}
+.sw button.on{border-color:#fff}
+.sw .w{border-radius:8px;width:56px;background:#243049;color:#fff}
+.sw .w.on{border-color:#fff}
+.note{color:var(--mut);font-size:11.5px;padding:8px 10px;line-height:1.5}
+@media (min-width:720px){#ov{align-items:center}#sheet{border-radius:14px}}
+</style>
+<div id="ov"><div id="sheet"><div id="sh-h"><b id="sh-t"></b><button id="sh-x" aria-label="Tutup">&#10005;</button></div><div id="sh-b"></div></div></div>
+
+<script>
+(()=>{
+'use strict';
+const $=s=>document.querySelector(s);
+const C={bg:'#0e1117',grid:'#1a2029',txt:'#8b95a5',up:'#26a69a',dn:'#ef5350',axis:'#12161d',line:'#262d38',acc:'#4c8dff'};
+const FONT='11px -apple-system,Segoe UI,Roboto,sans-serif';
+const SYMS=[
+ {id:'BTCUSDT',name:'Bitcoin / TetherUS',p:95000,s:0.0007,d:2,v:8,bn:true},
+ {id:'ETHUSDT',name:'Ethereum / TetherUS',p:3400,s:0.0009,d:2,v:120,bn:true},
+ {id:'SOLUSDT',name:'Solana / TetherUS',p:190,s:0.0012,d:2,v:2500,bn:true},
+ {id:'BNBUSDT',name:'BNB / TetherUS',p:700,s:0.0008,d:2,v:300,bn:true},
+ {id:'XRPUSDT',name:'XRP / TetherUS',p:2.2,s:0.001,d:4,v:90000,bn:true},
+ {id:'DOGEUSDT',name:'Dogecoin / TetherUS',p:0.32,s:0.0013,d:5,v:900000,bn:true},
+ {id:'PAXGUSDT',name:'Emas (PAX Gold) / TetherUS',p:2650,s:0.00018,d:2,v:30,bn:true},
+ {id:'EURUSDT',name:'Euro / TetherUS',p:1.085,s:0.00011,d:4,v:9000,bn:true},
+ {id:'USDTIDR',name:'TetherUS / Rupiah',p:16200,s:0.00008,d:0,v:70000,bn:true}
+];
+const TFS=[['1m',60],['5m',300],['15m',900],['1h',3600],['4h',14400],['1D',86400]];
+const BI={60:'1m',300:'5m',900:'15m',3600:'1h',14400:'4h',86400:'1d'};
+const MON=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const PAL=['#4c8dff','#ffb300','#ef5350','#26a69a','#ab47bc','#ffffff'];
+const AX=64, AY=22, PT=8;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const pad=n=>String(n).padStart(2,'0');
+
+/* ---------- RNG & data ---------- */
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){let u=0;while(!u)u=r();const v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+const T0=Date.UTC(2026,9,20)/1000;
+function genBase(sym,endT){
+  const r=rng(hash(sym.id)),out=[],lp0=Math.log(sym.p);
+  let lp=lp0,vm=1,trend=0;
+  const n=Math.floor((endT-T0)/60)+1;
+  for(let i=0;i<n;i++){
+    vm+=(1-vm)*0.01+gauss(r)*0.06;vm=clamp(vm,0.4,3);
+    trend+=-trend*0.002+gauss(r)*sym.s*0.002;
+    const c0=lp;let hi=lp,lo=lp,mv=0;
+    for(let k=0;k<4;k++){
+      const ret=sym.s*vm*0.5*gauss(r)+trend*0.25-(lp-lp0)*1e-5;
+      lp+=ret;if(lp>hi)hi=lp;if(lp<lo)lo=lp;mv+=Math.abs(ret);
+    }
+    out.push({t:T0+i*60,o:Math.exp(c0),h:Math.exp(hi),l:Math.exp(lo),c:Math.exp(lp),v:sym.v*(0.5+r())*(1+mv/(sym.s*2))});
+  }
+  return out;
+}
+function aggregate(base,tf){
+  if(tf===60)return base.slice(-4000).map(x=>({t:x.t,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v}));
+  const out=[];let cur=null;
+  for(const x of base){
+    const b=Math.floor(x.t/tf)*tf;
+    if(!cur||cur.t!==b){cur={t:b,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v};out.push(cur)}
+    else{if(x.h>cur.h)cur.h=x.h;if(x.l<cur.l)cur.l=x.l;cur.c=x.c;cur.v+=x.v}
+  }
+  return out.slice(-4000);
+}
+function applyTick(arr,tf,price,ts,vol){
+  const b=Math.floor(ts/tf)*tf,l=arr[arr.length-1];
+  if(!l){arr.push({t:b,o:price,h:price,l:price,c:price,v:vol});return true}
+  if(b>l.t){arr.push({t:b,o:l.c,h:Math.max(l.c,price),l:Math.min(l.c,price),c:price,v:vol});return true}
+  if(b<l.t)return false;
+  l.c=price;if(price>l.h)l.h=price;if(price<l.l)l.l=price;l.v+=vol;return false;
+}
+
+/* ---------- state ---------- */
+const S={sym:SYMS[0],tf:60,type:'candle',cands:[],base:[],barW:9,scroll:0,ind:{vol:true,ma:false,ema:false,bb:false},
+  speed:1,simNow:Date.now()/1000,src:'sim',cross:null,tool:'cursor',magnet:false,lock:false,color:PAL[0],lw:2,
+  draws:[],sel:-1,pending:null,ws:null,onClose:null,bad:new Set(),prov:null,pingT:0};
+const sim={price:0,vm:1};
+let W=0,H=0,dpr=1,lo=0,hi=1,loadId=0;
+try{const p=JSON.parse(localStorage.getItem('cp-pref')||'null');if(p){const s=SYMS.find(x=>x.id===p.sym);if(s)S.sym=s;if(TFS.some(t=>t[1]===p.tf))S.tf=p.tf;if(p.type)S.type=p.type;if(p.ind)Object.assign(S.ind,p.ind)}}catch(e){}
+function savePref(){try{localStorage.setItem('cp-pref',JSON.stringify({sym:S.sym.id,tf:S.tf,type:S.type,ind:S.ind}))}catch(e){}}
+function saveDraws(){try{localStorage.setItem('cp-d-'+S.sym.id,JSON.stringify(S.draws))}catch(e){}}
+function loadDraws(){S.draws=[];try{const j=JSON.parse(localStorage.getItem('cp-d-'+S.sym.id)||'[]');if(Array.isArray(j))S.draws=j}catch(e){}}
+
+/* ---------- coordinates ---------- */
+const cv=$('#cv'),ctx=cv.getContext('2d');
+const plotW=()=>W-AX,plotH=()=>H-AY;
+const xOf=i=>plotW()-(S.scroll-i)*S.barW;
+const idxOf=x=>S.scroll-(plotW()-x)/S.barW;
+const c0=()=>S.cands.length?S.cands[0].t:0;
+const tx=t=>xOf((t-c0())/S.tf);
+const tOfX=x=>c0()+idxOf(x)*S.tf;
+const yOf=p=>PT+(hi-p)/(hi-lo)*(plotH()-PT);
+const pOf=y=>hi-(y-PT)/(plotH()-PT)*(hi-lo);
+function clampScroll(){const N=S.cands.length,vis=plotW()/S.barW;S.scroll=Math.min(N-1+vis*0.6,Math.max(vis*0.4,S.scroll))}
+function resetView(){S.barW=9;S.scroll=S.cands.length-1+8;clampScroll();dirty()}
+const nowSec=()=>S.src==='sim'?S.simNow:Date.now()/1000;
+
+/* ---------- formatting ---------- */
+const fmtN=(v,dp)=>v.toLocaleString('en-US',{minimumFractionDigits:dp,maximumFractionDigits:dp});
+const fmtP=v=>fmtN(v,S.sym.d);
+function fmtT(t,full){
+  const d=new Date(t*1000),hm=pad(d.getHours())+':'+pad(d.getMinutes());
+  if(S.tf>=86400)return d.getDate()+' '+MON[d.getMonth()]+(full?' '+d.getFullYear():'');
+  return full?d.getDate()+' '+MON[d.getMonth()]+' '+String(d.getFullYear()).slice(2)+' '+hm:hm;
+}
+function fmtDur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'hr ':'')+(h?h+'j ':'')+(m||(!d&&!h)?m+'m':'')}
+function fmtCd(s){s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?h+':'+pad(m)+':'+pad(x):pad(m)+':'+pad(x)}
+function niceStep(span,n){const raw=span/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),r=raw/mag;return(r<1.5?1:r<3?2:r<7?5:10)*mag}
+
+/* ---------- loading ---------- */
+function loadSim(){
+  S.src='sim';
+  const endT=Math.floor(S.simNow/60)*60;
+  S.base=genBase(S.sym,endT);
+  S.cands=aggregate(S.base,S.tf);
+  sim.price=S.base[S.base.length-1].c;sim.vm=1;
+}
+const okId=sym=>{if(!/USDT$/.test(sym.id)||sym.id==='USDTIDR')throw 0;return sym.id.slice(0,-4)+'-USDT'};
+const BIN=(key,rest,wss)=>({key,name:'Binance',
+  async klines(sym,tf,sig){
+    const r=await fetch(rest+'/api/v3/klines?symbol='+sym.id+'&interval='+BI[tf]+'&limit=1000',{signal:sig});
+    if(!r.ok)throw 0;const j=await r.json();if(!Array.isArray(j))throw 0;
+    return j.map(k=>({t:k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+  },
+  ws(sym,on){
+    const w=new WebSocket(wss+'/ws/'+sym.id.toLowerCase()+'@trade');
+    w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.p)on(+m.p,m.T/1000,+m.q)}catch(_){}};
+    return w;
+  }});
+const BYB={key:'bybit',name:'Bybit',ping:'{"op":"ping"}',
+  async klines(sym,tf,sig){
+    const iv={60:'1',300:'5',900:'15',3600:'60',14400:'240',86400:'D'}[tf];
+    const r=await fetch('https://api.bybit.com/v5/market/kline?category=spot&symbol='+sym.id+'&interval='+iv+'&limit=1000',{signal:sig});
+    if(!r.ok)throw 0;const j=await r.json();
+    if(j.retCode!==0||!j.result||!j.result.list||!j.result.list.length)throw 0;
+    return j.result.list.map(k=>({t:+k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).reverse();
+  },
+  ws(sym,on){
+    const w=new WebSocket('wss://stream.bybit.com/v5/public/spot');
+    w.onopen=()=>w.send(JSON.stringify({op:'subscribe',args:['publicTrade.'+sym.id]}));
+    w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.topic&&m.data)for(const x of m.data)on(+x.p,x.T/1000,+x.v)}catch(_){}};
+    return w;
+  }};
+const OKX={key:'okx',name:'OKX',ping:'ping',
+  async klines(sym,tf,sig){
+    const bar={60:'1m',300:'5m',900:'15m',3600:'1H',14400:'4H',86400:'1D'}[tf];
+    const r=await fetch('https://www.okx.com/api/v5/market/candles?instId='+okId(sym)+'&bar='+bar+'&limit=300',{signal:sig});
+    if(!r.ok)throw 0;const j=await r.json();
+    if(j.code!=='0'||!j.data||!j.data.length)throw 0;
+    return j.data.map(k=>({t:+k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).reverse();
+  },
+  ws(sym,on){
+    const w=new WebSocket('wss://ws.okx.com:8443/ws/v5/public');
+    w.onopen=()=>w.send(JSON.stringify({op:'subscribe',args:[{channel:'trades',instId:okId(sym)}]}));
+    w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.arg&&m.data)for(const x of m.data)on(+x.px,+x.ts/1000,+x.sz)}catch(_){}};
+    return w;
+  }};
+const PROV=[BIN('bn1','https://api.binance.com','wss://stream.binance.com:9443'),BIN('bn2','https://data-api.binance.vision','wss://data-stream.binance.vision'),BYB,OKX];
+async function loadReal(id){
+  const ps=PROV.filter(p=>!S.bad.has(p.key)).map(async p=>{
+    const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),5000);
+    try{const c=await p.klines(S.sym,S.tf,ctrl.signal);clearTimeout(to);if(!c.length)throw 0;return{p,c}}
+    catch(e){clearTimeout(to);throw e}
+  });
+  let res;try{res=await Promise.any(ps)}catch(e){return false}
+  if(id!==loadId)return null;
+  S.cands=res.c;S.prov=res.p;S.src='live';
+  connectWs(id);
+  return true;
+}
+function failProv(id,p){S.bad.add(p.key);if(id===loadId)load()}
+function connectWs(id){
+  closeWs();
+  const p=S.prov;let ws;
+  try{
+    ws=p.ws(S.sym,(price,ts,q)=>{
+      const n=S.cands.length,added=applyTick(S.cands,S.tf,price,ts,q);
+      if(added&&S.scroll>=n-1)S.scroll+=1;dirty();
+    });
+  }catch(e){failProv(id,p);return}
+  S.ws=ws;let opened=false;
+  ws.addEventListener('open',()=>{opened=true});
+  S.pingT=p.ping?setInterval(()=>{try{if(ws.readyState===1)ws.send(p.ping)}catch(_){}},20000):0;
+  ws.addEventListener('close',()=>{
+    if(S.ws!==ws||id!==loadId)return;
+    if(!opened)failProv(id,p);
+    else setTimeout(()=>{if(S.ws===ws&&id===loadId)connectWs(id)},2000);
+  });
+  ws.addEventListener('error',()=>{});
+}
+function closeWs(){clearInterval(S.pingT);if(S.ws){const w=S.ws;S.ws=null;try{w.close()}catch(e){}}}
+async function load(){
+  const id=++loadId;closeWs();
+  S.cross=null;S.sel=-1;S.pending=null;
+  let res=false;
+  if(S.sym.bn){try{res=await loadReal(id)}catch(e){res=false}}
+  if(res===null||id!==loadId)return;
+  if(!res)loadSim();
+  loadDraws();resetView();updateUI();
+}
+
+/* ---------- simulated live feed ---------- */
+setInterval(()=>{
+  if(S.src!=='sim'||!S.base.length)return;
+  const dt=0.25*S.speed;S.simNow+=dt;
+  sim.vm=clamp(sim.vm+(1-sim.vm)*0.01+gauss(Math.random)*0.05,0.5,2.5);
+  const sig=S.sym.s/Math.sqrt(60)*Math.sqrt(dt)*sim.vm;
+  const price=sim.price*Math.exp(sig*gauss(Math.random)-Math.log(sim.price/S.sym.p)*1e-5*dt/60);
+  sim.price=price;
+  const vol=S.sym.v*dt/60*(0.5+Math.random());
+  applyTick(S.base,60,price,S.simNow,vol);
+  const n=S.cands.length;
+  const added=applyTick(S.cands,S.tf,price,S.simNow,vol);
+  if(added&&S.scroll>=n-1)S.scroll+=1;
+  if(S.cands.length>6000){S.cands.splice(0,1000);S.scroll-=1000}
+  if(S.base.length>120000)S.base.splice(0,20000);
+  dirty();
+},250);
+
+/* ---------- rendering ---------- */
+let raf=0;
+function dirty(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})}
+function resize(){
+  const r=$('#chartwrap').getBoundingClientRect();
+  dpr=Math.min(window.devicePixelRatio||1,3);W=Math.floor(r.width);H=Math.floor(r.height);
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px';
+  clampScroll();dirty();
+}
+new ResizeObserver(resize).observe($('#chartwrap'));
+
+function pathLine(vals,i0,i1,color,w){
+  ctx.strokeStyle=color;ctx.lineWidth=w||1.2;ctx.beginPath();let on=false;
+  for(let i=i0;i<=i1;i++){const v=vals[i-i0];if(v==null){on=false;continue}
+    const x=xOf(i),y=yOf(v);if(on)ctx.lineTo(x,y);else{ctx.moveTo(x,y);on=true}}
+  ctx.stroke();
+}
+function tag(text,x,y,bg,fg,align){
+  const w=ctx.measureText(text).width+12;
+  let bx=align==='center'?x-w/2:x;
+  ctx.fillStyle=bg;ctx.fillRect(bx,y-9,w,18);
+  ctx.fillStyle=fg;ctx.textAlign='center';ctx.fillText(text,bx+w/2,y+1);
+}
+function render(){
+  if(!W||!H)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
+  const N=S.cands.length;if(!N){updateHead();return}
+  const pw=plotW(),ph=plotH(),cs=S.cands;
+  let i0=Math.max(0,Math.floor(idxOf(0))-1),i1=Math.min(N-1,Math.ceil(idxOf(pw))+1);
+  if(i1<i0){i0=Math.max(0,N-20);i1=N-1}
+  let mn=Infinity,mx=-Infinity;
+  for(let i=i0;i<=i1;i++){if(cs[i].l<mn)mn=cs[i].l;if(cs[i].h>mx)mx=cs[i].h}
+  let span=mx-mn;if(span<=0)span=Math.abs(mx)*0.001||1;
+  const vf=S.ind.vol?0.18:0,T=span/(1-vf-0.12);
+  hi=mx+T*0.06;lo=mn-T*(vf+0.06);
+  ctx.font=FONT;ctx.textBaseline='middle';
+
+  /* grid */
+  const step=niceStep(hi-lo,Math.max(3,ph/55));
+  const dp=Math.min(S.sym.d,Math.max(0,Math.ceil(-Math.log10(step)-1e-9)));
+  const ticks=[];
+  ctx.strokeStyle=C.grid;ctx.lineWidth=1;ctx.beginPath();
+  for(let v=Math.ceil(lo/step)*step;v<hi;v+=step){const y=Math.round(yOf(v))+.5;ctx.moveTo(0,y);ctx.lineTo(pw,y);ticks.push([y,v])}
+  const ks=[1,2,3,5,10,15,20,30,60,120,240,360,720,1440,2880,10080];
+  const k=ks.find(v=>v*S.barW>=80)||ks[ks.length-1];
+  const tl=[];
+  for(let i=Math.max(0,Math.ceil(idxOf(-20)));i<=Math.min(N-1,Math.floor(idxOf(pw)));i++){
+    if(Math.floor(cs[i].t/S.tf)%k===0){const x=Math.round(xOf(i))+.5;ctx.moveTo(x,0);ctx.lineTo(x,ph);tl.push([x,cs[i].t])}
+  }
+  ctx.stroke();
+
+  /* clipped plot */
+  ctx.save();ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
+  if(S.ind.vol){
+    let mv=0;for(let i=i0;i<=i1;i++)if(cs[i].v>mv)mv=cs[i].v;
+    const hV=(ph-PT)*vf*0.95,bw=Math.max(1,Math.floor(S.barW*0.7));
+    for(let i=i0;i<=i1;i++){const c=cs[i],h=mv?c.v/mv*hV:0;
+      ctx.fillStyle=c.c>=c.o?'rgba(38,166,154,.35)':'rgba(239,83,80,.35)';
+      ctx.fillRect(Math.round(xOf(i)-bw/2),ph-h,bw,h)}
+  }
+  const up=C.up,dn=C.dn;
+  if(S.type==='candle'){
+    const bw=Math.max(1,Math.floor(S.barW*0.7)),half=bw/2;
+    for(let i=i0;i<=i1;i++){
+      const c=cs[i],x=Math.round(xOf(i)),u=c.c>=c.o;
+      ctx.fillStyle=ctx.strokeStyle=u?up:dn;ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(x+.5,yOf(c.h));ctx.lineTo(x+.5,yOf(c.l));ctx.stroke();
+      if(bw>1){const yo=yOf(c.o),yc=yOf(c.c);ctx.fillRect(Math.round(x-half),Math.round(Math.min(yo,yc)),bw,Math.max(1,Math.round(Math.abs(yo-yc))))}
+    }
+  }else{
+    ctx.strokeStyle=C.acc;ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.beginPath();
+    for(let i=i0;i<=i1;i++){const x=xOf(i),y=yOf(cs[i].c);i===i0?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+    ctx.stroke();
+    if(S.type==='area'){
+      ctx.lineTo(xOf(i1),ph);ctx.lineTo(xOf(i0),ph);ctx.closePath();
+      const g=ctx.createLinearGradient(0,0,0,ph);g.addColorStop(0,'rgba(76,141,255,.35)');g.addColorStop(1,'rgba(76,141,255,0)');
+      ctx.fillStyle=g;ctx.fill();
+    }
+  }
+  /* indicators */
+  const smaAt=(i,n)=>{if(i<n-1)return null;let s=0;for(let q=i-n+1;q<=i;q++)s+=cs[q].c;return s/n};
+  if(S.ind.ma){const a=[];for(let i=i0;i<=i1;i++)a.push(smaAt(i,20));pathLine(a,i0,i1,'#ffb300',1.4)}
+  if(S.ind.ema){
+    const st=Math.max(0,i0-150),al=2/51;let e=cs[st].c;const a=[];
+    for(let i=st;i<=i1;i++){e=i===st?cs[i].c:cs[i].c*al+e*(1-al);if(i>=i0)a.push(e)}
+    pathLine(a,i0,i1,'#ab47bc',1.4);
+  }
+  if(S.ind.bb){
+    const m=[],u=[],l=[];
+    for(let i=i0;i<=i1;i++){const a=smaAt(i,20);if(a==null){m.push(null);u.push(null);l.push(null);continue}
+      let v=0;for(let q=i-19;q<=i;q++)v+=(cs[q].c-a)**2;const sd=Math.sqrt(v/20);m.push(a);u.push(a+2*sd);l.push(a-2*sd)}
+    pathLine(u,i0,i1,'#42a5f5',1);pathLine(l,i0,i1,'#42a5f5',1);pathLine(m,i0,i1,'#42a5f580',1);
+  }
+  /* last price line */
+  const last=cs[N-1],ly=yOf(last.c),lcol=last.c>=last.o?up:dn;
+  ctx.strokeStyle=lcol;ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(0,Math.round(ly)+.5);ctx.lineTo(pw,Math.round(ly)+.5);ctx.stroke();ctx.setLineDash([]);
+  /* drawings */
+  const labels=[];
+  S.draws.forEach((d,i)=>shape(d,i===S.sel,labels));
+  if(S.pending)shape(S.pending.d,true,labels);
+  /* crosshair */
+  let cb=null;
+  if(S.cross&&S.cross.x<=pw&&S.cross.y<=ph){
+    let ci=Math.round(idxOf(S.cross.x));
+    const inR=ci>=0&&ci<N;
+    const cx=inR?Math.round(xOf(ci))+.5:S.cross.x,cy=S.cross.y;
+    ctx.strokeStyle='#8b95a5';ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,ph);ctx.moveTo(0,cy);ctx.lineTo(pw,cy);ctx.stroke();ctx.setLineDash([]);
+    cb={x:cx,y:cy,i:inR?ci:-1};
+  }
+  ctx.restore();
+
+  /* axes */
+  ctx.fillStyle=C.axis;ctx.fillRect(pw,0,AX,H);ctx.fillRect(0,ph,W,AY);
+  ctx.strokeStyle=C.line;ctx.beginPath();ctx.moveTo(pw+.5,0);ctx.lineTo(pw+.5,ph);ctx.moveTo(0,ph+.5);ctx.lineTo(W,ph+.5);ctx.stroke();
+  ctx.fillStyle=C.txt;ctx.textAlign='left';
+  for(const [y,v] of ticks){if(y>10&&y<ph-8)ctx.fillText(fmtN(v,dp),pw+6,y)}
+  ctx.textAlign='center';
+  for(const [x,t] of tl){
+    const d=new Date(t*1000);
+    const txt=S.tf>=86400?d.getDate()+' '+MON[d.getMonth()]:(d.getHours()===0&&d.getMinutes()===0?d.getDate()+' '+MON[d.getMonth()]:pad(d.getHours())+':'+pad(d.getMinutes()));
+    ctx.fillText(txt,x,ph+AY/2+1);
+  }
+  ctx.font='bold '+FONT;
+  for(const l of labels){
+    if(l.y!=null)tag(l.t,pw,l.y,l.c,'#fff','left');
+    else if(l.x!=null)tag(l.t,l.x,ph+AY/2,l.c,'#fff','center');
+  }
+  /* last price tag */
+  {const rem=S.tf-(nowSec()-last.t),txt=fmtP(last.c),cd=fmtCd(rem);
+   ctx.fillStyle=lcol;ctx.fillRect(pw,ly-16,AX,32);ctx.fillStyle='#fff';ctx.textAlign='center';
+   ctx.fillText(txt,pw+AX/2,ly-5);ctx.font=FONT;ctx.fillText(cd,pw+AX/2,ly+8)}
+  ctx.font='bold '+FONT;
+  if(cb){
+    tag(fmtP(pOf(cb.y)),pw,cb.y,'#3a4252','#fff','left');
+    if(cb.i>=0)tag(fmtT(cs[cb.i].t,true),cb.x,ph+AY/2,'#3a4252','#fff','center');
+  }
+  ctx.font=FONT;
+  $('#goLive').style.display=S.scroll<N-1-2?'block':'none';
+  updateHead(cb?cb.i:-1);
+}
+
+/* ---------- drawings ---------- */
+function seg(a,b){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+function shape(d,sel,labels){
+  const P=d.pts.map(p=>({x:tx(p.t),y:yOf(p.p)})),a=P[0],b=P[1]||a,pw=plotW(),ph=plotH();
+  ctx.strokeStyle=d.color;ctx.fillStyle=d.color;ctx.lineWidth=d.lw;ctx.lineJoin='round';ctx.lineCap='round';ctx.setLineDash([]);
+  switch(d.type){
+    case 'trend':seg(a,b);break;
+    case 'ray':{const dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1,f=5000/L;seg(a,{x:a.x+dx*f,y:a.y+dy*f});break}
+    case 'hline':seg({x:0,y:a.y},{x:pw,y:a.y});labels.push({y:a.y,t:fmtP(d.pts[0].p),c:d.color});break;
+    case 'vline':seg({x:a.x,y:0},{x:a.x,y:ph});labels.push({x:a.x,t:fmtT(d.pts[0].t,true),c:d.color});break;
+    case 'rect':ctx.globalAlpha=.15;ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.globalAlpha=1;ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);break;
+    case 'fib':{
+      const lv=[0,.236,.382,.5,.618,.786,1],cols=['#9aa4b2','#ef5350','#ff9800','#4caf50','#26a69a','#42a5f5','#9aa4b2'];
+      const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x),p0=d.pts[0].p,p1=d.pts[1].p;
+      const pr=lv.map(r=>p1+(p0-p1)*r),ys=pr.map(yOf);
+      for(let i=0;i<6;i++){ctx.globalAlpha=.07;ctx.fillStyle=cols[i+1];ctx.fillRect(x1,Math.min(ys[i],ys[i+1]),x2-x1,Math.abs(ys[i+1]-ys[i]))}
+      ctx.globalAlpha=1;ctx.font='10px sans-serif';ctx.textAlign='left';
+      for(let i=0;i<7;i++){ctx.strokeStyle=cols[i];ctx.lineWidth=1;seg({x:x1,y:ys[i]},{x:x2,y:ys[i]});ctx.fillStyle=cols[i];ctx.fillText(lv[i]+' ('+fmtP(pr[i])+')',x1+4,ys[i]-7)}
+      ctx.strokeStyle=d.color;ctx.setLineDash([4,4]);seg(a,b);ctx.setLineDash([]);ctx.font=FONT;break}
+    case 'brush':ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();break;
+    case 'text':{
+      ctx.font='600 13px sans-serif';const w=ctx.measureText(d.text||'').width+14;
+      ctx.globalAlpha=.2;ctx.fillRect(a.x,a.y-12,w,24);ctx.globalAlpha=1;ctx.strokeRect(a.x,a.y-12,w,24);
+      ctx.textAlign='left';ctx.fillText(d.text||'',a.x+7,a.y+1);ctx.font=FONT;break}
+    case 'measure':{
+      const upv=d.pts[1].p>=d.pts[0].p,col=upv?C.up:C.dn;
+      ctx.fillStyle=col;ctx.strokeStyle=col;ctx.lineWidth=1;
+      ctx.globalAlpha=.15;ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.globalAlpha=1;
+      seg({x:(a.x+b.x)/2,y:a.y},{x:(a.x+b.x)/2,y:b.y});seg({x:a.x,y:(a.y+b.y)/2},{x:b.x,y:(a.y+b.y)/2});
+      const diff=d.pts[1].p-d.pts[0].p,pct=diff/d.pts[0].p*100,bars=Math.round((d.pts[1].t-d.pts[0].t)/S.tf);
+      const txt=(diff>=0?'+':'')+fmtP(diff)+' ('+(pct>=0?'+':'')+pct.toFixed(2)+'%)  '+bars+' bar  '+fmtDur(Math.abs(d.pts[1].t-d.pts[0].t));
+      ctx.font='bold 11px sans-serif';const w=ctx.measureText(txt).width+14,mx=(a.x+b.x)/2,my=upv?Math.min(a.y,b.y)-16:Math.max(a.y,b.y)+16;
+      ctx.fillStyle=col;ctx.fillRect(mx-w/2,my-10,w,20);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(txt,mx,my+1);ctx.font=FONT;break}
+  }
+  if(sel&&d.type!=='brush'){
+    ctx.setLineDash([]);ctx.lineWidth=2;ctx.strokeStyle=d.color;ctx.fillStyle=C.bg;
+    for(const p of P){ctx.beginPath();ctx.arc(p.x,p.y,5.5,0,7);ctx.fill();ctx.stroke()}
+  }
+}
+function dSeg(px,py,a,b,ray){
+  const dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy;let t=L2?((px-a.x)*dx+(py-a.y)*dy)/L2:0;
+  t=ray?Math.max(0,t):clamp(t,0,1);return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+}
+function handleHit(d,x,y){
+  if(d.type==='brush')return -1;
+  for(let i=0;i<d.pts.length;i++)if(Math.hypot(tx(d.pts[i].t)-x,yOf(d.pts[i].p)-y)<16)return i;
+  return -1;
+}
+function hitBody(d,x,y){
+  const P=d.pts.map(p=>({x:tx(p.t),y:yOf(p.p)})),a=P[0],b=P[1]||a,T=11;
+  const inBox=(m)=>x>=Math.min(a.x,b.x)-m&&x<=Math.max(a.x,b.x)+m&&y>=Math.min(a.y,b.y)-m&&y<=Math.max(a.y,b.y)+m;
+  switch(d.type){
+    case 'trend':return dSeg(x,y,a,b)<T;
+    case 'ray':return dSeg(x,y,a,b,true)<T;
+    case 'hline':return Math.abs(y-a.y)<T;
+    case 'vline':return Math.abs(x-a.x)<T;
+    case 'rect':case 'measure':return inBox(T);
+    case 'fib':{
+      if(!inBox(T)&&!(x>=Math.min(a.x,b.x)-T&&x<=Math.max(a.x,b.x)+T))return false;
+      const p0=d.pts[0].p,p1=d.pts[1].p;
+      for(const r of [0,.236,.382,.5,.618,.786,1])if(Math.abs(yOf(p1+(p0-p1)*r)-y)<T)return true;
+      return dSeg(x,y,a,b)<T}
+    case 'brush':for(let i=1;i<P.length;i++)if(dSeg(x,y,P[i-1],P[i])<T)return true;return false;
+    case 'text':{ctx.font='600 13px sans-serif';const w=ctx.measureText(d.text||'').width+14;ctx.font=FONT;return x>=a.x&&x<=a.x+w&&Math.abs(y-a.y)<14}
+  }
+  return false;
+}
+function mkPt(x,y,raw){
+  x=Math.min(x,plotW()-1);
+  const i=Math.round(idxOf(x)),N=S.cands.length;
+  if(S.magnet&&!raw&&i>=0&&i<N){
+    const c=S.cands[i];let best=null,bd=28;
+    for(const v of [c.o,c.h,c.l,c.c]){const dd=Math.abs(yOf(v)-y);if(dd<bd){bd=dd;best=v}}
+    if(best!==null)return{t:c.t,p:best};
+  }
+  return{t:tOfX(x),p:pOf(y)};
+}
+
+/* ---------- interaction ---------- */
+const ptrs=new Map();let mode=null,g={};
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const HINTS={trend:'Seret di grafik untuk menggambar garis tren',ray:'Seret untuk membuat sinar (garis tak terbatas)',hline:'Ketuk untuk menaruh garis horizontal',vline:'Ketuk untuk menaruh garis vertikal',rect:'Seret untuk membuat kotak',fib:'Seret dari titik awal ke akhir untuk Fibonacci',brush:'Gambar bebas dengan jari atau mouse',text:'Ketuk lokasi catatan teks',measure:'Seret untuk mengukur harga dan waktu'};
+let hintT=0;
+function hint(t){const h=$('#hint');h.textContent=t;h.classList.add('on');clearTimeout(hintT);hintT=setTimeout(()=>h.classList.remove('on'),2200)}
+function afterAdd(d){S.sel=S.draws.indexOf(d);saveDraws();if(!S.lock)setTool('cursor');dirty()}
+function finish(){const d=S.pending.d;S.pending=null;S.draws.push(d);afterAdd(d)}
+function startDraw(p){
+  const pt=mkPt(p.x,p.y,S.tool==='brush');
+  const d={type:S.tool,pts:[pt],color:S.color,lw:S.lw,text:''};
+  if(d.type==='hline'||d.type==='vline'){S.draws.push(d);afterAdd(d);return}
+  if(d.type==='text'){askText(d);return}
+  if(d.type!=='brush')d.pts.push({t:pt.t,p:pt.p});
+  S.pending={d,sx:p.x,sy:p.y,moved:false,two:false};mode='draw';dirty();
+}
+cv.addEventListener('pointerdown',e=>{
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  const p=pos(e);ptrs.set(e.pointerId,p);
+  if(ptrs.size===2){
+    const [a,b]=[...ptrs.values()];
+    mode='pinch';g={d0:Math.max(30,Math.abs(a.x-b.x)),bw0:S.barW,idxC:idxOf((a.x+b.x)/2)};return;
+  }
+  if(ptrs.size>2)return;
+  if(S.pending&&S.pending.two){S.pending.d.pts[1]=mkPt(p.x,p.y);finish();mode=null;return}
+  if(S.tool!=='cursor'){startDraw(p);return}
+  if(S.sel>=0&&S.draws[S.sel]){const h=handleHit(S.draws[S.sel],p.x,p.y);if(h>=0){mode='handle';g={i:h};return}}
+  let hit=-1;
+  for(let i=S.draws.length-1;i>=0;i--)if(hitBody(S.draws[i],p.x,p.y)){hit=i;break}
+  if(hit>=0){S.sel=hit;mode='body';g={sx:p.x,sy:p.y,orig:S.draws[hit].pts.map(q=>({t:q.t,p:q.p}))};dirty();return}
+  S.sel=-1;mode='pan';g={sx:p.x,sy:p.y,s0:S.scroll,moved:false,had:S.cross};
+  if(e.pointerType!=='mouse')S.cross=null;
+  dirty();
+});
+cv.addEventListener('pointermove',e=>{
+  const p=pos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,p);
+  if(mode==='pinch'&&ptrs.size>=2){
+    const [a,b]=[...ptrs.values()];
+    S.barW=clamp(g.bw0*Math.max(30,Math.abs(a.x-b.x))/g.d0,2,40);
+    S.scroll=g.idxC+(plotW()-(a.x+b.x)/2)/S.barW;clampScroll();
+  }else if(mode==='pan'){
+    S.scroll=g.s0-(p.x-g.sx)/S.barW;
+    if(Math.abs(p.x-g.sx)>4||Math.abs(p.y-g.sy)>4)g.moved=true;
+    clampScroll();
+  }else if(mode==='draw'&&S.pending){
+    const pd=S.pending;if(Math.hypot(p.x-pd.sx,p.y-pd.sy)>8)pd.moved=true;
+    if(pd.d.type==='brush'){const lp=pd.d.pts[pd.d.pts.length-1],q=mkPt(p.x,p.y,true);
+      if(Math.hypot(tx(lp.t)-p.x,yOf(lp.p)-p.y)>3)pd.d.pts.push(q)}
+    else pd.d.pts[1]=mkPt(p.x,p.y);
+  }else if(mode==='handle'&&S.sel>=0){
+    S.draws[S.sel].pts[g.i]=mkPt(p.x,p.y);
+  }else if(mode==='body'&&S.sel>=0){
+    const dt=(p.x-g.sx)/S.barW*S.tf,dpv=pOf(p.y)-pOf(g.sy);
+    S.draws[S.sel].pts=g.orig.map(q=>({t:q.t+dt,p:q.p+dpv}));
+  }else if(S.pending&&S.pending.two&&e.pointerType==='mouse'){
+    S.pending.d.pts[1]=mkPt(p.x,p.y);
+  }
+  if(e.pointerType==='mouse')S.cross=p;
+  dirty();
+});
+function up(e){
+  if(!ptrs.delete(e.pointerId))return;
+  if(mode==='pinch'){ptrs.clear();mode=null}
+  else if(mode==='draw'&&S.pending){
+    const pd=S.pending;
+    if(pd.d.type==='brush'){if(pd.d.pts.length>1)finish();else S.pending=null}
+    else if(pd.moved)finish();
+    else{pd.two=true;hint('Ketuk lagi untuk menaruh titik kedua')}
+    mode=null;
+  }else if(mode==='pan'){
+    if(!g.moved&&e.pointerType!=='mouse'){
+      const p=pos(e);
+      if(!(g.had&&Math.hypot(g.had.x-p.x,g.had.y-p.y)<30))S.cross=p;
+    }
+    mode=null;
+  }else if(mode==='handle'||mode==='body'){saveDraws();mode=null}
+  dirty();
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!ptrs.size){S.cross=null;dirty()}});
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();const p=pos(e);
+  if(Math.abs(e.deltaX)>Math.abs(e.deltaY))S.scroll+=e.deltaX/S.barW;
+  else{const ia=idxOf(p.x);S.barW=clamp(S.barW*Math.exp(-e.deltaY*0.0015),2,40);S.scroll=ia+(plotW()-p.x)/S.barW}
+  clampScroll();dirty();
+},{passive:false});
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if(e.key==='Escape'){S.pending=null;mode=null;S.sel=-1;setTool('cursor');dirty()}
+  if((e.key==='Delete'||e.key==='Backspace')&&S.sel>=0)delSel();
+});
+$('#goLive').onclick=()=>resetView();
+
+/* ---------- toolbar ---------- */
+const ICON={
+ cursor:'<path d="M5 3l14 7-6 2-2 6z"/>',
+ trend:'<circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.5 17.5L17.5 6.5"/>',
+ ray:'<circle cx="5" cy="18" r="2"/><path d="M6.7 16.5L21 5"/><path d="M16 4.5l5 .5-.5 5"/>',
+ hline:'<path d="M3 12h18"/><circle cx="12" cy="12" r="2"/>',
+ vline:'<path d="M12 3v18"/><circle cx="12" cy="12" r="2"/>',
+ rect:'<rect x="4" y="6" width="16" height="12" rx="1"/>',
+ fib:'<path d="M3 5h18M3 10h18M3 15h18M3 20h18" stroke-dasharray="3 2"/>',
+ brush:'<path d="M4 20c4 0 4-4 6-4l8-8-3-3-8 8c0 2-3 2-3 7z"/>',
+ text:'<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+ measure:'<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+ magnet:'<path d="M6 3v8a6 6 0 0012 0V3h-4v8a2 2 0 01-4 0V3z"/>',
+ lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+ trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
+};
+const TOOLS=[['cursor','Kursor'],['trend','Garis tren'],['ray','Sinar'],['hline','Garis horizontal'],['vline','Garis vertikal'],['rect','Kotak'],['fib','Fibonacci'],['brush','Kuas'],['text','Teks'],['measure','Ukur']];
+function buildTools(){
+  const n=$('#tools');let h='';
+  for(const [id,t] of TOOLS)h+=`<button data-tool="${id}" title="${t}" aria-label="${t}"><svg viewBox="0 0 24 24">${ICON[id]}</svg></button>`;
+  h+='<div class="sep"></div>';
+  h+=`<button id="bMag" title="Magnet (tempel ke OHLC)" aria-label="Magnet"><svg viewBox="0 0 24 24">${ICON.magnet}</svg></button>`;
+  h+=`<button id="bLock" title="Tahan alat" aria-label="Tahan alat"><svg viewBox="0 0 24 24">${ICON.lock}</svg></button>`;
+  h+=`<button id="bCol" title="Warna dan tebal garis" aria-label="Warna"><span id="dot"></span></button>`;
+  h+=`<button id="bDel" title="Hapus" aria-label="Hapus"><svg viewBox="0 0 24 24">${ICON.trash}</svg></button>`;
+  n.innerHTML=h;
+  n.onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.tool){setTool(b.dataset.tool);return}
+    if(b.id==='bMag'){S.magnet=!S.magnet;hint(S.magnet?'Magnet aktif: titik menempel ke O/H/L/C':'Magnet mati');refreshTools()}
+    if(b.id==='bLock'){S.lock=!S.lock;hint(S.lock?'Alat tetap aktif setelah menggambar':'Alat kembali ke kursor otomatis');refreshTools()}
+    if(b.id==='bCol')colorSheet();
+    if(b.id==='bDel')delSel();
+  };
+}
+function setTool(t){
+  S.tool=t;S.pending=null;if(t!=='cursor')S.sel=-1;
+  cv.style.cursor=t==='cursor'?'default':'crosshair';
+  if(t!=='cursor')hint(HINTS[t]);
+  refreshTools();dirty();
+}
+function refreshTools(){
+  document.querySelectorAll('#tools [data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===S.tool));
+  $('#bMag').classList.toggle('on',S.magnet);$('#bLock').classList.toggle('on',S.lock);
+  $('#dot').style.background=S.color;
+}
+function delSel(){
+  if(S.sel>=0&&S.draws[S.sel]){S.draws.splice(S.sel,1);S.sel=-1;saveDraws();dirty();return}
+  if(!S.draws.length){hint('Belum ada gambar');return}
+  openSheet('Hapus semua gambar?',()=>{
+    const d=document.createElement('div');
+    d.innerHTML=`<div class="note">${S.draws.length} gambar di ${S.sym.id} akan dihapus.</div><button class="btn red" id="yes">Hapus semua</button>`;
+    d.querySelector('#yes').onclick=()=>{S.draws=[];S.sel=-1;saveDraws();closeSheet();dirty()};
+    return d;
+  });
+}
+
+/* ---------- sheets ---------- */
+function openSheet(title,build,onClose){
+  $('#sh-t').textContent=title;const b=$('#sh-b');b.innerHTML='';b.appendChild(build());
+  S.onClose=onClose||null;$('#ov').classList.add('on');
+}
+function closeSheet(){$('#ov').classList.remove('on');const f=S.onClose;S.onClose=null;if(f)f()}
+$('#sh-x').onclick=closeSheet;
+$('#ov').addEventListener('pointerdown',e=>{if(e.target.id==='ov')closeSheet()});
+
+function symSheet(){
+  openSheet('Pilih simbol',()=>{
+    const d=document.createElement('div');
+    d.innerHTML='<input class="inp" id="q" placeholder="Cari simbol..." autocomplete="off"><div id="lst"></div><div class="note">Harga asli dan realtime dari bursa (Binance, Bybit, OKX; dipilih otomatis, tanpa API key). Jika lencana di atas bertuliskan DEMO, halaman ini tidak bisa terhubung ke bursa mana pun dan yang tampil hanya data acak. Unduh file HTML lalu buka langsung di browser agar data real.</div>';
+    const lst=d.querySelector('#lst'),q=d.querySelector('#q');
+    const draw=()=>{const s=q.value.trim().toLowerCase();
+      lst.innerHTML=SYMS.filter(x=>!s||x.id.toLowerCase().includes(s)||x.name.toLowerCase().includes(s))
+        .map(x=>`<button class="row${x.id===S.sym.id?' on':''}" data-id="${x.id}"><b>${x.id}</b><small>${x.name}</small></button>`).join('')};
+    draw();q.oninput=draw;
+    lst.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.sym=SYMS.find(x=>x.id===b.dataset.id);S.bad.clear();savePref();closeSheet();load()};
+    return d;
+  });
+}
+function typeSheet(){
+  openSheet('Jenis grafik',()=>{
+    const d=document.createElement('div');
+    d.innerHTML=[['candle','Candlestick'],['line','Garis'],['area','Area']].map(([k,t])=>`<button class="row${S.type===k?' on':''}" data-k="${k}">${t}</button>`).join('');
+    d.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.type=b.dataset.k;savePref();closeSheet();updateUI();dirty()};
+    return d;
+  });
+}
+function indSheet(){
+  openSheet('Indikator',()=>{
+    const d=document.createElement('div');
+    const items=[['vol','Volume'],['ma','MA 20 (rata-rata bergerak)'],['ema','EMA 50'],['bb','Bollinger Bands 20, 2']];
+    const draw=()=>{d.innerHTML=items.map(([k,t])=>`<button class="row${S.ind[k]?' on':''}" data-k="${k}"><span class="chk"></span>${t}</button>`).join('')};
+    draw();
+    d.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.ind[b.dataset.k]=!S.ind[b.dataset.k];savePref();draw();dirty()};
+    return d;
+  });
+}
+function colorSheet(){
+  openSheet('Gaya gambar',()=>{
+    const d=document.createElement('div');
+    const draw=()=>{d.innerHTML='<div class="sw">'+PAL.map(c=>`<button data-c="${c}" style="background:${c}" class="${S.color===c?'on':''}"></button>`).join('')+'</div><div class="sw">'+[1,2,3,4].map(w=>`<button class="w${S.lw===w?' on':''}" data-w="${w}">${w}px</button>`).join('')+'</div><div class="note">Berlaku untuk gambar berikutnya dan gambar yang sedang dipilih.</div>'};
+    draw();
+    d.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+      const sel=S.draws[S.sel];
+      if(b.dataset.c){S.color=b.dataset.c;if(sel)sel.color=S.color}
+      if(b.dataset.w){S.lw=+b.dataset.w;if(sel)sel.lw=S.lw}
+      saveDraws();draw();refreshTools();dirty()};
+    return d;
+  });
+}
+function askText(d){
+  let ok=false;
+  openSheet('Catatan teks',()=>{
+    const w=document.createElement('div');
+    w.innerHTML='<input class="inp" id="tt" maxlength="60" placeholder="Tulis catatan..."><button class="btn" id="ts">Simpan</button>';
+    const inp=w.querySelector('#tt'),save=()=>{const v=inp.value.trim();if(!v)return;d.text=v;ok=true;closeSheet()};
+    w.querySelector('#ts').onclick=save;inp.onkeydown=e=>{if(e.key==='Enter')save()};
+    setTimeout(()=>inp.focus(),50);return w;
+  },()=>{if(ok){S.draws.push(d);afterAdd(d)}else{if(!S.lock)setTool('cursor')}});
+}
+
+/* ---------- header / legend ---------- */
+let lastLeg='';
+function updateHead(ci){
+  const cs=S.cands,N=cs.length;if(!N)return;
+  const last=cs[N-1];
+  let i=N-1;if(ci!=null&&ci>=0&&ci<N)i=ci;
+  const c=cs[i],col=c.c>=c.o?C.up:C.dn;
+  let r=N-1;while(r>0&&cs[r].t>last.t-86400+1)r--;
+  const ref=cs[r].o,chg=last.c-ref,pc=chg/ref*100,cc=chg>=0?C.up:C.dn;
+  const tf=TFS.find(t=>t[1]===S.tf)[0];
+  const leg=`<b>${S.sym.id}</b> &middot; ${tf}<br><span style="color:${col}">A ${fmtP(c.o)} T ${fmtP(c.h)} R ${fmtP(c.l)} P ${fmtP(c.c)}</span>`;
+  if(leg!==lastLeg){$('#legend').innerHTML=leg;lastLeg=leg}
+  $('#px').textContent=fmtP(last.c);$('#px').style.color=cc;
+  $('#chg').textContent=(chg>=0?'+':'')+fmtP(chg)+' ('+(pc>=0?'+':'')+pc.toFixed(2)+'%)';$('#chg').style.color=cc;
+}
+function updateUI(){
+  $('#symId').textContent=S.sym.id;$('#symSub').textContent=S.sym.name;
+  const b=$('#badge');
+  if(S.src==='live'){b.className='live';b.textContent='LIVE '+S.prov.name}else{b.className='sim';b.textContent='DEMO - BUKAN HARGA ASLI'}
+  let h='';
+  for(const [l,s] of TFS)h+=`<button data-tf="${s}" class="${s===S.tf?'on':''}">${l}</button>`;
+  h+='<i></i><button data-a="type">'+({candle:'Candle',line:'Garis',area:'Area'})[S.type]+'</button><button data-a="ind">Indikator</button><button data-a="spd">'+(S.src==='sim'?'Demo x'+S.speed:'Realtime')+'</button>';
+  $('#tfbar').innerHTML=h;
+  refreshTools();dirty();
+}
+$('#tfbar').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tf){
+    S.tf=+b.dataset.tf;savePref();
+    if(S.src==='sim'){S.cands=aggregate(S.base,S.tf);S.cross=null;S.sel=-1;S.pending=null;resetView();updateUI()}
+    else load();
+  }
+  else if(b.dataset.a==='type')typeSheet();
+  else if(b.dataset.a==='ind')indSheet();
+  else if(b.dataset.a==='spd'&&S.src==='sim'){S.speed=S.speed===1?10:S.speed===10?60:1;updateUI();hint('Waktu simulasi dipercepat x'+S.speed)}
+};
+$('#symBtn').onclick=symSheet;
+$('#badge').onclick=()=>openSheet('Sumber data',()=>{const d=document.createElement('div');
+  d.innerHTML='<div class="note">'+(S.src==='live'?'Harga real dari '+S.prov.name+' lewat WebSocket (realtime). Jika bursa ini putus atau gagal, aplikasi pindah otomatis ke Binance, Bybit, atau OKX.':'Tidak bisa terhubung ke Binance, Bybit, maupun OKX, jadi yang tampil adalah data acak untuk demo dan BUKAN harga asli. Biasanya terjadi di pratinjau dalam chat. Buka file HTML langsung di browser (atau taruh di hosting) agar tersambung ke harga real.')+'</div>';return d});
+
+buildTools();updateUI();load();
+setInterval(dirty,1000);
+})();
+</script>
+</body>
+</html>
